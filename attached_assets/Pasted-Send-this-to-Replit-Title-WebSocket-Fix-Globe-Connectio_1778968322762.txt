@@ -1,0 +1,61 @@
+Send this to Replit:
+
+Title: WebSocket Fix + Globe Connection + Admin Dashboard Audit
+Summary: Server is live on testnet, FRONTIER ASA confirmed (ID: 755818217), four AI factions recovered. Now fix the WebSocket proxy, diagnose the 3D globe connection error, audit the admin dashboard widgets, and map out existing tests.
+
+Step 1 → WebSocket Proxy Fix
+	•	Add the /ws path entry to the proxy config so real-time in-game events work reliably for all external browser connections
+	•	Confirm the WebSocket connection survives page refresh and reconnects automatically if dropped
+	•	Test that in-game real-time events flow through /ws correctly after the fix
+
+Step 2 → 3D Globe Connection Error
+	•	Check browser console for the exact error when trying to enter the globe view — report it verbatim
+	•	Check if the globe route is properly proxied in the same proxy config alongside /ws
+	•	Audit Three.js / React Three Fiber dependencies — confirm all are installed correctly with no missing or mismatched versions
+	•	Check if globe textures and planet asset files are present and paths are correct in the Replit environment
+	•	Check if any environment variables specific to the globe renderer are missing
+	•	Report all findings before changing anything beyond the WebSocket proxy fix
+
+Step 3 → Admin Dashboard Audit
+Walk through every widget and panel in the admin dashboard and verify each one:
+	•	Player management — does the player list load, can you search, does it show wallet addresses and usernames correctly
+	•	FRNTR token stats — are balances reading correctly, is total supply accurate, are DB balances matching expected state
+	•	Plot/land overview — are the 21,000 plots showing ownership status correctly, any plots stuck in bad state
+	•	ASA management — is FRONTIER ASA (755818217) displaying correctly, are commander NFTs visible
+	•	Transaction history — is the on-chain transaction log pulling correctly from Algorand testnet
+	•	Clawback panel — if it exists, is it functional and properly gated to admin wallet only
+	•	Faction stats — are all four AI faction identities showing correctly
+	•	Battle/combat logs — if present, are they populating
+	•	Any broken widgets — list every widget that fails to load, throws an error, or shows empty when it shouldn’t
+For each broken widget report: what it shows, what it should show, and the likely cause.
+
+Step 4 → Dependency + File Structure Audit
+	•	Run a full dependency audit — flag any missing, outdated, or conflicting packages
+	•	Scan the full file structure and list all existing tests with their file paths
+	•	Identify which test scripts in package.json are runnable in the current Replit environment
+	•	List any tests that are broken or cannot run in Replit
+
+Step 5 → Secrets Confirmation
+Confirm the following two secrets are entered in the Replit Secrets tab and being read correctly by the app:
+	•	ALGORAND_ADMIN_MNEMONIC — 24-word testnet admin wallet mnemonic
+	•	ALGORAND_ADMIN_ADDRESS — testnet admin wallet public address
+Flag if either is missing or not being picked up by the server.
+
+Step 6 → Verification Checklist
+After all fixes applied confirm:
+	•	WebSocket /ws proxy working for external browsers
+	•	3D globe loads without connection error
+	•	Globe orbit, zoom, pan controls working
+	•	All 21,000 hex plots rendering on globe surface
+	•	Admin dashboard loads with no blank widgets
+	•	All four AI faction identities visible in admin
+	•	FRONTIER ASA (755818217) showing correctly
+	•	No missing dependency errors in console
+	•	Both admin secrets confirmed present and reading correctly
+
+Constraints:
+	•	Report Step 1 and Step 2 findings before making code changes beyond the WebSocket proxy
+	•	Do not touch auth, economy rewrite, or Kilo Code changes — those are in a separate implementation track
+	•	Flag anything that looks like it could cause data loss or state corruption before fixing it
+
+That’s the full prompt. Once Replit reports back on the admin dashboard audit you’ll have a clear picture of what’s actually working vs what needs attention before you go deeper on the Kilo refactor.​​​​​​​​​​​​​​​​
