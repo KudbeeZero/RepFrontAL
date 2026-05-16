@@ -1,0 +1,92 @@
+Here’s the refined prompt — focused on tying together what’s already built:
+
+Title: Battle Engine — Wire, Complete & Make It Feel Live
+Summary: Most of the battle system already exists — commander panel, missile defense, plot upgrades, AI factions, battle engine, Redis, WebSocket. Do NOT rebuild what’s there. Audit everything first, identify the loose ends, wire them together, fill the gaps, and make every battle feel like a live event with rich data tracking.
+
+Step 1 → Full Battle System Audit (No Changes Yet)
+Scan everything battle-related and produce a connectivity map:
+	•	Battle engine — where is it, what does it calculate, what inputs does it use RIGHT NOW
+	•	Commander panel — what data is real vs placeholder, are commander traits actually wiring into battle math
+	•	Missile system — what’s built, what’s stubbed, what’s missing
+	•	Plot upgrade data — are building levels and defense structures actually feeding into battle stats or just stored
+	•	Redis — what battle keys exist right now, what’s actually being written and read
+	•	WebSocket — what battle events are already being emitted
+	•	AI faction engine — how does it currently decide to attack, is it using real plot stats
+	•	DB — what battle data is being persisted, what’s being lost
+	•	Routes — list every battle-related endpoint and its current status (working / stubbed / broken)
+Output a table showing every battle component, its current state, and what it’s missing or not connected to.
+
+Step 2 → Wire Everything Together
+Based on the audit — connect all the loose ends:
+	•	Plug commander NFT traits into the battle stat calculation that already exists
+	•	Wire plot building levels and defense upgrades into attack/defense power — if the data is in DB, use it
+	•	Connect missile system to the battle resolution flow — missiles should be a real input not a side system
+	•	Make AI faction attack decisions read actual plot stats from Redis cache before choosing a target
+	•	Ensure every battle event the engine produces is emitted over the existing WebSocket
+	•	Confirm Redis battle state keys are being written on battle start and cleared on resolution
+	•	Make sure sub-parcel improvements are factoring into defense — if the data exists, wire it
+
+Step 3 → Fill the Gaps
+Only build what genuinely doesn’t exist yet:
+	•	Any missing missile types that were designed but not implemented
+	•	Shield interception logic if it’s stubbed
+	•	Commander XP gain on battle resolution if not tracking yet
+	•	Battle outcome consequences — losing plot should lose a resource percentage, winning plot receives it
+	•	Terrain/biome modifier from terraform state feeding into defense bonus if not connected
+
+Step 4 → Make Every Battle Feel Like a Live Event
+This is the most important step. Every battle should feel like something is actually happening:
+Rich Battle Log — store ALL of this per battle:
+	•	Attacker wallet + plot ID + commander name + attack power score
+	•	Defender wallet + plot ID + commander name + defense power score
+	•	Missiles fired — type, quantity, which buildings were targeted
+	•	Missiles intercepted — shield level, intercept percentage
+	•	Missiles that hit — damage per building, resources destroyed
+	•	Buildings damaged or destroyed — specific names and levels
+	•	Round by round tick breakdown — how the battle progressed
+	•	Final outcome — decisive victory / pyrrhic / repelled / draw
+	•	Resources transferred — exact amounts of iron, fuel, crystal, FRNTR
+	•	Commander XP gained by both sides
+	•	Battle duration in ticks
+	•	Timestamp start and end
+Live Battle Feed — WebSocket stream showing:
+	•	missile:launched — “VANGUARD fired 3 precision missiles at plot #15750 — ETA 45 seconds”
+	•	missile:intercepted — “Shield L2 intercepted 2 of 3 incoming missiles at plot #15750”
+	•	missile:impact — “Iron Mine L2 destroyed at plot #15750 — 847 iron lost”
+	•	battle:started — “KRONOS attacking plot #4839 owned by [username] — battle begins”
+	•	battle:tick — live round updates as battle progresses
+	•	battle:resolved — full outcome card with all stats
+	•	commander:levelup — “Commander Aegis reached Level 4 after defending plot #10500”
+Battle History Page at /battles:
+	•	Full searchable log of every battle ever fought
+	•	Filter by: player, faction, plot, outcome, date range
+	•	Each battle expandable — shows the full tick-by-tick breakdown
+	•	Leaderboard tabs: most battles won, most resources captured, best defense record, most missiles fired
+	•	War map overlay on the globe — color plots by recent battle activity (hot zones)
+Admin Battle Panel additions:
+	•	Battles in progress right now with live tick counter
+	•	Missile flight tracker — all missiles currently in the air with ETA
+	•	Resource flow from battles — how much iron/fuel/crystal is changing hands per hour
+	•	Faction war score — running tally of faction vs faction battle outcomes
+
+Step 5 → Testnet Verification
+Confirm end to end:
+	•	Battle stats calculated from real plot data — buildings, commanders, missiles, terrain
+	•	AI factions evaluating real stats before attacking — no blind targeting
+	•	Full battle log written to DB and Redis on every battle
+	•	All live events streaming via WebSocket in real time
+	•	/battles page loads with history, filters, and leaderboards
+	•	War map showing battle activity on the globe
+	•	Commander XP updating after every battle
+	•	Resource transfers executing correctly — winner gets, loser loses
+	•	Admin panel showing live battles and missile tracker
+	•	No battle logic running client-side — all server-side
+
+Constraints:
+	•	Audit first, touch nothing until Step 1 table is complete
+	•	Do not rebuild what already works — wire and extend only
+	•	All battle resolution server-side, never client
+	•	Redis for live state, DB for permanent record
+	•	Every battle should leave a complete data trail — nothing lost, nothing approximated
+
+That’ll get Replit locked in on finishing what’s already there rather than starting over. Want me to add anything about the FRNTR token sink for missile crafting or the plot tier system?​​​​​​​​​​​​​​​​

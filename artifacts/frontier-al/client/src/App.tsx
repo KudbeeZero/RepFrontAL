@@ -16,6 +16,7 @@ import LandingGameplay from "@/pages/landing-gameplay";
 import LandingFeatures from "@/pages/landing-features";
 import LandingUpdates from "@/pages/landing-updates";
 import PrivacyPolicy from "@/pages/privacy-policy";
+import BattlesPage from "@/pages/battles";
 
 function App() {
   return (
@@ -58,6 +59,11 @@ function App() {
               <Route path="/testnet">
                 <WalletProvider enableAutoConnect={false}>
                   <TestnetPage />
+                </WalletProvider>
+              </Route>
+              <Route path="/battles">
+                <WalletProvider enableAutoConnect={false}>
+                  <BattlesPage />
                 </WalletProvider>
               </Route>
               <Route path="/privacy-policy">

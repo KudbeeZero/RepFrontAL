@@ -1316,7 +1316,8 @@ export class DbStorage implements IStorage {
         effectDescription = `Orbital Strike reduced defense by ${defReduction}`;
       } else if (action.attackType === "emp_blast") {
         targetUpdates.defenseLevel = Math.max(1, target.defenseLevel - 2);
-        effectDescription = "EMP disabled turrets and shields, defense reduced by 2";
+        (targetUpdates as any).empDebuffUntil = Date.now() + 10 * 60 * 1000;
+        effectDescription = "EMP disabled turrets and shields — defense –2 for 10 min";
       } else if (action.attackType === "siege_barrage") {
         targetUpdates.defenseLevel = Math.max(1, target.defenseLevel - 1);
         // Splash nearby — fetch candidate enemy parcels, then filter by
@@ -1338,7 +1339,8 @@ export class DbStorage implements IStorage {
         effectDescription = `Siege Barrage damaged target + ${splashCount} nearby plots`;
       } else if (action.attackType === "sabotage") {
         targetUpdates.yieldMultiplier = Math.max(0.1, target.yieldMultiplier * 0.5);
-        effectDescription = "Sabotage halved target mining yield";
+        (targetUpdates as any).sabotageDebuffUntil = Date.now() + 30 * 60 * 1000;
+        effectDescription = "Sabotage halved target mining yield for 30 min";
       }
 
       // Update commander kill count
@@ -1637,6 +1639,16 @@ export class DbStorage implements IStorage {
             handoverCount:       existingHandovers,
           } : {};
 
+          // ── Commander totalKills increment ────────────────────────────────
+          let updatedCommandersForWin = attackerRow.commanders ?? [];
+          if (battleRow.commanderId) {
+            updatedCommandersForWin = (attackerRow.commanders as any[] ?? []).map((c: any) =>
+              c.id === battleRow.commanderId
+                ? { ...c, totalKills: (c.totalKills ?? 0) + 1 }
+                : c
+            );
+          }
+
           await Promise.all([
             tx.update(parcelsTable)
               .set({
@@ -1660,6 +1672,7 @@ export class DbStorage implements IStorage {
                 iron:                attackerRow.iron + pillagedIron,
                 fuel:                attackerRow.fuel + pillagedFuel,
                 crystal:             attackerRow.crystal + pillagedCrystal,
+                commanders:          updatedCommandersForWin,
               })
               .where(eq(playersTable.id, attackerRow.id)),
           ]);

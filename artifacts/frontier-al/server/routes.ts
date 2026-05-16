@@ -2037,9 +2037,14 @@ export async function registerRoutes(
             const parcel = await storage.getParcel(battle.targetParcelId);
             if (parcel) {
               const resolvedAttacker = await storage.getPlayer(battle.attackerId).catch(() => undefined);
+              const [defenderRow] = battle.defenderId
+                ? await db.select({ name: playersTable.name }).from(playersTable).where(eq(playersTable.id, battle.defenderId))
+                : [undefined];
+
+              const nowTs = Date.now();
               appendWorldEvent({
                 type: "battle_resolved",
-                timestamp: Date.now(),
+                timestamp: nowTs,
                 lat: parcel.lat,
                 lng: parcel.lng,
                 plotId: parcel.plotId,
@@ -2051,11 +2056,39 @@ export async function registerRoutes(
                   attacker: resolvedAttacker?.name ?? "Unknown",
                 }
               });
+
+              // ── Rich WS broadcast so clients can render a live outcome card ──
+              broadcastRaw({
+                type:          "battle:resolved",
+                battleId:      battle.id,
+                outcome:       battle.outcome,
+                plotId:        parcel.plotId,
+                lat:           parcel.lat,
+                lng:           parcel.lng,
+                biome:         parcel.biome,
+                attackerName:  resolvedAttacker?.name ?? "Unknown",
+                defenderName:  defenderRow?.name ?? "Unclaimed",
+                attackerPower: Math.round(battle.attackerPower ?? 0),
+                defenderPower: Math.round(battle.defenderPower ?? 0),
+                randFactor:    battle.randFactor ?? 0,
+                timestamp:     nowTs,
+              });
             }
           } catch { /* non-critical */ }
         }
         markDirty();
       }
+
+      // ── Clear expired EMP / Sabotage debuffs ─────────────────────────────
+      try {
+        const nowDebuff = Date.now();
+        await db.update(parcelsTable)
+          .set({ defenseLevel: sql`LEAST(${parcelsTable.defenseLevel} + 2, 10)`, empDebuffUntil: null } as any)
+          .where(sql`${parcelsTable.empDebuffUntil} IS NOT NULL AND ${parcelsTable.empDebuffUntil} < ${nowDebuff}`);
+        await db.update(parcelsTable)
+          .set({ yieldMultiplier: sql`LEAST(${parcelsTable.yieldMultiplier} * 2, 2.0)`, sabotageDebuffUntil: null } as any)
+          .where(sql`${parcelsTable.sabotageDebuffUntil} IS NOT NULL AND ${parcelsTable.sabotageDebuffUntil} < ${nowDebuff}`);
+      } catch { /* non-critical */ }
     } catch (error) {
       console.warn("Background task (battles):", error instanceof Error ? error.message : error);
     }
@@ -2669,6 +2702,118 @@ export async function registerRoutes(
       res.json({ seasons });
     } catch (err) {
       console.error("[season] getSeasonHistory error", err);
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  /** GET /api/battles/history — paginated battle log with optional filters */
+  app.get("/api/battles/history", async (req, res) => {
+    try {
+      const limit  = Math.min(100, Math.max(1, parseInt(String(req.query.limit  ?? "20"), 10)));
+      const offset = Math.max(0, parseInt(String(req.query.offset ?? "0"),  10));
+      const outcome = req.query.outcome as string | undefined;
+      const player  = req.query.player  as string | undefined;
+
+      // Fetch resolved battles from DB, newest first
+      const allResolved = await db.select()
+        .from(battlesTable)
+        .where(eq(battlesTable.status, "resolved"))
+        .orderBy(desc(battlesTable.resolveTs));
+
+      // Pre-load player names for lookup
+      const playerIds = new Set<string>();
+      for (const b of allResolved) {
+        playerIds.add(b.attackerId);
+        if (b.defenderId) playerIds.add(b.defenderId);
+      }
+      const playerRows = playerIds.size > 0
+        ? await db.select({ id: playersTable.id, name: playersTable.name })
+            .from(playersTable)
+            .where(sql`${playersTable.id} = ANY(ARRAY[${sql.raw([...playerIds].map(id => `'${id}'`).join(","))}]::text[])`)
+        : [];
+      const nameById = new Map(playerRows.map(p => [p.id, p.name]));
+
+      // Pre-load parcel plotIds
+      const parcelIds = [...new Set(allResolved.map(b => b.targetParcelId))];
+      const parcelRows = parcelIds.length > 0
+        ? await db.select({ id: parcelsTable.id, plotId: parcelsTable.plotId, biome: parcelsTable.biome })
+            .from(parcelsTable)
+            .where(sql`${parcelsTable.id} = ANY(ARRAY[${sql.raw(parcelIds.map(id => `'${id}'`).join(","))}]::text[])`)
+        : [];
+      const parcelById = new Map(parcelRows.map(p => [p.id, p]));
+
+      // Build enriched records and apply filters
+      let records = allResolved.map(b => {
+        const attackerName = nameById.get(b.attackerId) ?? "Unknown";
+        const defenderName = b.defenderId ? (nameById.get(b.defenderId) ?? "Unclaimed") : "Unclaimed";
+        const parcel       = parcelById.get(b.targetParcelId);
+        return {
+          id:            b.id,
+          attackerName,
+          defenderName,
+          plotId:        parcel?.plotId ?? 0,
+          biome:         parcel?.biome  ?? "plains",
+          outcome:       b.outcome,
+          attackerPower: b.attackerPower,
+          defenderPower: b.defenderPower,
+          randFactor:    b.randFactor   ?? 0,
+          pillagedIron:  0,
+          pillagedFuel:  0,
+          pillagedCrystal: 0,
+          resolvedAt:    b.resolveTs,
+          startTs:       b.startTs,
+          resolveTs:     b.resolveTs,
+        };
+      });
+
+      if (outcome) records = records.filter(r => r.outcome === outcome);
+      if (player)  records = records.filter(r =>
+        r.attackerName.toLowerCase().includes(player.toLowerCase()) ||
+        r.defenderName.toLowerCase().includes(player.toLowerCase())
+      );
+
+      const total   = records.length;
+      const paged   = records.slice(offset, offset + limit);
+      res.json({ battles: paged, total, hasMore: offset + limit < total });
+    } catch (err) {
+      console.error("[battles/history]", err);
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  /** GET /api/admin/battles-live — currently pending battles */
+  app.get("/api/admin/battles-live", async (_req, res) => {
+    try {
+      const pending = await db.select()
+        .from(battlesTable)
+        .where(eq(battlesTable.status, "pending"))
+        .orderBy(battlesTable.resolveTs);
+
+      const playerIds = [...new Set([...pending.map(b => b.attackerId), ...pending.filter(b => b.defenderId).map(b => b.defenderId!)])];
+      const playerRows = playerIds.length > 0
+        ? await db.select({ id: playersTable.id, name: playersTable.name })
+            .from(playersTable)
+            .where(sql`${playersTable.id} = ANY(ARRAY[${sql.raw(playerIds.map(id => `'${id}'`).join(","))}]::text[])`)
+        : [];
+      const nameById = new Map(playerRows.map(p => [p.id, p.name]));
+
+      const parcelRows = pending.length > 0
+        ? await db.select({ id: parcelsTable.id, plotId: parcelsTable.plotId })
+            .from(parcelsTable)
+            .where(sql`${parcelsTable.id} = ANY(ARRAY[${sql.raw(pending.map(b => `'${b.targetParcelId}'`).join(","))}]::text[])`)
+        : [];
+      const plotIdById = new Map(parcelRows.map(p => [p.id, p.plotId]));
+
+      res.json(pending.map(b => ({
+        id:           b.id,
+        attackerName: nameById.get(b.attackerId) ?? "Unknown",
+        defenderName: b.defenderId ? (nameById.get(b.defenderId) ?? "Unclaimed") : "Unclaimed",
+        plotId:       plotIdById.get(b.targetParcelId) ?? 0,
+        startTs:      b.startTs,
+        resolveTs:    b.resolveTs,
+      })));
+    } catch (err) {
+      console.error("[admin/battles-live]", err);
       res.status(500).json({ error: "Internal server error" });
     }
   });
