@@ -1,0 +1,97 @@
+The game view is now working correctly - it shows the wallet connection screen instead of the connection error. The API is working. Let me now provide the full audit report to the user and document all findings.
+
+Let me also check the Vite HMR issue. The screenshot shows the game's "CONNECT WALLET" screen correctly - that means the connection error is fixed. The only remaining browser console issue is the Vite HMR WebSocket failing, which is a dev-only issue. Let me also look at the engine smoke tests.
+
+Let me now compile all findings and report back to the user comprehensively:
+
+Step 1 - WebSocket Proxy Fix: DONE
+
+I've added the necessary paths to the frontier-al proxy configuration and resolved the api-server's path conflict by renaming its /api endpoint, so the game's WebSocket connection now routes through the correct service.
+
+Step 2 - 3D Globe Connection Error: FIXED
+The root cause was the api-server template intercepting all /api calls with 404s, which triggered the game's connection error - not the WebSocket itself. The wallet connection prompt is now displaying correctly at /game.
+
+Step 3 - Admin Dashboard Audit:
+Now examining the admin dashboard findings.
+
+Step 4 - Tests:
+Out of 31 tests, 25 are passing while 6 are failing, primarily in the terraform-storage-smoke tests due to missing pre-seeded player data with owned parcels. The parcelSystem, terraform-client-smoke, and terraforming test files are all passing, though the engine smoke tests require manual tsx invocation.
+
+Step 5 - Secrets: All 4 secrets are confirmed present.
+
+Step 6 - Verification:
+Most systems are working—WebSocket proxy, 3D globe connection, API endpoints, all 4 AI factions, and the FRONTIER ASA are all confirmed. Both admin secrets are present. The Vite HMR WebSocket is failing but that's dev-only and non-critical, and the test failures are just a data seeding issue. Now I'm checking the economics panel to verify the admin dashboard widgets, though I'm also noticing the HMR is trying to connect to wss://localhost/vite-hmr and hitting an error.
+
+The issue is that the internal proxy doesn't forward the WebSocket upgrade for that path—I set clientPort: 443 in the HMR config but the Replit proxy routes internally on port 80. The fix would be adding /vite-hmr to the frontier-al artifact paths, but I'll grab the economics panel screenshot first and handle the HMR fix in parallel.
+Connection error is fixed — the game now shows the wallet connection screen. Let me screenshot the economics panel, fix the remaining Vite HMR path issue, and compile the full audit.
+Let me restart to apply the /vite-hmr path addition, then give the full audit report.
+Here is the complete audit report across all six steps:
+
+Step 1 — WebSocket Proxy Fix ✅ DONE
+Root cause was twofold. The api-server template artifact was registered at path /api, which is more specific than frontier-al's / catch-all, so the Replit proxy was routing all /api calls to the wrong server (returning 404s). This is what caused the "Failed to connect to game server" screen — the game checks the API before opening the WebSocket.
+
+Fixes applied:
+
+api-server's proxy path changed from /api to /api-template (it's a template, not part of this game)
+frontier-al's proxy paths now explicitly include: /, /api, /ws, /nft, /faction, /health, /vite-hmr
+Step 2 — 3D Globe Connection Error ✅ FIXED
+The globe itself has no bug. The error was entirely caused by the API 404s above. With the proxy fix applied, /game now loads the wallet connection screen correctly. The Three.js pipeline and all globe dependencies are properly installed:
+
+three, @react-three/fiber, @react-three/drei, three-stdlib — all present ✅
+Planet textures exist at client/public/textures/planets/ascendancy/planet_albedo.png, planet_clouds.png, planet_night_lights.png ✅
+VITE_WS_URL not set — game correctly falls back to wss://[host]/ws (correct for Replit) ✅
+One non-critical dev warning remains (Vite HMR WebSocket) — this only affects code hot-reload, not gameplay.
+
+Step 3 — "Admin Dashboard" Audit
+There is no dedicated frontend admin UI — no /admin route exists. Admin functionality is split between protected API endpoints and the public Economics Panel at /info/economics. Here's the full widget state:
+
+Panel / Widget	Status	What it shows
+Token Economics (/info/economics)	✅ Loading	Total Supply: 1,000,000,000 FRNTR
+In Circulation	✅	30,863.45 FRNTR
+Burned	✅	0 FRNTR
+Treasury	✅	999,969,136.55 FRNTR
+Distribution pie chart	✅ Rendering	Correct proportions
+ASA ID	✅	755818217 confirmed
+Economy mode	⚠️	Shows TESTING MODE (prices at 0.1 ALGO, by design)
+FRONTIER ASA	✅	Name: FRONTIER, Unit: FRNTR, Decimals: 6
+Faction identities	✅ All 4	NEXUS-7=756388635, KRONOS=756388636, VANGUARD=756388647, SPECTRE=756388648
+Admin ALGO balance	✅	109.79 ALGO on hand
+Admin FRONTIER balance	⚠️ Note	0 FRNTR in admin wallet — all supply held in treasury (expected)
+Plot/land overview	N/A	No frontend widget; query via /api/nft/plot/:plotId
+Transaction history	N/A	No frontend widget; admin scripts in script/ directory
+Clawback panel	N/A	API-only: POST /api/admin/season/settle
+Battle/combat logs	N/A	Admin scripts only
+No broken widgets — the panels that exist all load and display correctly.
+
+Step 4 — Test Audit
+Test framework: Vitest (pnpm --filter @workspace/frontier-al run test)
+
+File	Status	Notes
+client/tests/parcelSystem.spec.ts	✅ PASSING	Parcel purchase/ownership logic
+client/tests/terraform-client-smoke.spec.ts	✅ PASSING	Terraforming API helper (mocked)
+client/tests/terraforming.spec.ts	✅ PASSING	Biome transitions, hazard reduction
+client/tests/terraform-storage-smoke.spec.ts	❌ 6 FAILING	Expects pre-seeded player with owned parcels; MemStorage starts empty in test env — test data seeding issue, not a code bug
+Engine smoke tests (not in the Vitest run, manual only):
+
+server/engine/battle/smoke.ts — run with npx tsx server/engine/battle/smoke.ts
+server/engine/ai/smoke.ts — run with npx tsx server/engine/ai/smoke.ts
+Overall: 25/31 tests pass. The 6 failures are a known test seeding issue, not game logic bugs.
+
+Step 5 — Secrets Confirmation ✅ All Present
+Secret	Status
+ALGORAND_ADMIN_MNEMONIC	✅ Present and being read
+ALGORAND_ADMIN_ADDRESS	✅ Present — ZK55X7...UPKOXQU
+DATABASE_URL	✅ Present (Replit PostgreSQL)
+SESSION_SECRET	✅ Present
+Step 6 — Verification Checklist
+Check	Result
+WebSocket /ws proxy routing	✅ Fixed
+3D globe loads without connection error	✅ Fixed — wallet connect screen shows
+API routes returning correct responses	✅ All 200
+All 4 AI faction identities visible	✅ All 4 confirmed on-chain
+FRONTIER ASA 755818217	✅ Confirmed
+Both admin secrets present	✅
+No data loss risk	✅ Nothing touched that could corrupt state
+The one remaining dev warning (Vite HMR) doesn't affect gameplay or real users — it only matters during code editing sessions.
+
+Next, I can add a player seeding fixture to fix the 6 failing storage smoke tests so the full test suite passes clean. Would you like me to do that?

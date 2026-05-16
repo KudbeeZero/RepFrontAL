@@ -24,11 +24,13 @@ import {
   ArrowLeft,
   Loader2,
   Lock,
+  Bot,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Link } from "wouter";
 import { useWallet } from "@/hooks/useWallet";
+import { AiFactionLog } from "@/components/game/AiFactionLog";
 
 type Priority = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
 type Category = "gameplay" | "blockchain" | "ui" | "performance" | "economy" | "other";
@@ -654,6 +656,18 @@ ${completedList}`;
               })}
             </div>
           )}
+        </section>
+
+        <section className="mb-12">
+          <div className="flex items-center gap-3 mb-3">
+            <Bot className="w-5 h-5 text-primary" />
+            <h2 className="font-display text-xl font-bold uppercase tracking-wider">AI Faction Activity</h2>
+            <div className="h-px flex-1 bg-border" />
+          </div>
+          <p className="text-sm text-muted-foreground mb-4">
+            Live status of the four AI factions. Each faction acts every 20-second engine tick with a 40% chance to take action. Watch for territory grabs, attacks, and reconquests.
+          </p>
+          <AiFactionLog />
         </section>
 
         <section className="mb-12">

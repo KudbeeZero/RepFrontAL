@@ -8,7 +8,7 @@ import { mineActionSchema, upgradeActionSchema, attackActionSchema, buildActionS
 import { z } from "zod";
 import { db, withDbRetry } from "./db";
 import { parcels as parcelsTable, plotNfts as plotNftsTable, players as playersTable, mintIdempotency as mintIdempotencyTable, battles as battlesTable, gameEvents as gameEventsTable, gameMeta, tradeOrders as tradeOrdersTable, subParcels as subParcelsTable, orbitalEvents as orbitalEventsTable, commanderNfts as commanderNftsTable, commanderMintIdempotency as commanderMintIdempotencyTable } from "./db-schema";
-import { eq, sql } from "drizzle-orm";
+import { eq, sql, desc } from "drizzle-orm";
 import { broadcastGameState, broadcastRaw, markDirty } from "./wsServer";
 import { appendWorldEvent, listWorldEvents, getRecentWorldEvents } from "./worldEventStore";
 
@@ -2669,6 +2669,57 @@ export async function registerRoutes(
       res.json({ seasons });
     } catch (err) {
       console.error("[season] getSeasonHistory error", err);
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  /** GET /api/admin/ai-activity — AI faction status + last action per faction */
+  app.get("/api/admin/ai-activity", async (_req, res) => {
+    try {
+      const factionRows = await db
+        .select()
+        .from(playersTable)
+        .where(eq(playersTable.isAi, true));
+
+      const result = await Promise.all(
+        factionRows.map(async (f) => {
+          const [lastEvent] = await db
+            .select()
+            .from(gameEventsTable)
+            .where(eq(gameEventsTable.playerId, f.id))
+            .orderBy(desc(gameEventsTable.ts))
+            .limit(1);
+
+          const [{ count }] = await db
+            .select({ count: sql<number>`cast(count(*) as int)` })
+            .from(parcelsTable)
+            .where(eq(parcelsTable.ownerId, f.id));
+
+          const recentMs = 5 * 60 * 1000;
+          const isActive = lastEvent && (Date.now() - lastEvent.ts) < recentMs;
+
+          return {
+            name: f.name,
+            behavior: f.aiBehavior ?? "expansionist",
+            iron: f.iron,
+            fuel: f.fuel,
+            crystal: f.crystal,
+            plotCount: count ?? 0,
+            status: isActive ? "ACTIVE" : "MONITORING",
+            lastAction: lastEvent
+              ? { description: lastEvent.description, timestamp: lastEvent.ts }
+              : null,
+          };
+        })
+      );
+
+      res.json({
+        factions: result,
+        aiEnabled: process.env.AI_ENABLED === "true",
+        tickIntervalSecs: 20,
+      });
+    } catch (err) {
+      console.error("[admin/ai-activity]", err);
       res.status(500).json({ error: "Internal server error" });
     }
   });
