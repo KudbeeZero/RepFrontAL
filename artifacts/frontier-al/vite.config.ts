@@ -29,7 +29,7 @@ export default defineConfig({
   },
   server: {
     host: "0.0.0.0",
-    port: 3000,
+    port: process.env.PORT ? parseInt(process.env.PORT) : 3000,
     allowedHosts: true,
     // HMR: if running behind an HTTPS reverse proxy (Replit, Lightning.ai, etc.)
     // set VITE_HMR_CLIENT_PORT=443 in .env to override; defaults to the dev server port.
