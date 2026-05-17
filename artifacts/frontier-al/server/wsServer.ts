@@ -23,6 +23,7 @@
 import { WebSocketServer, WebSocket } from "ws";
 import type { Server } from "http";
 import type { IStorage } from "./storage";
+import { getPoolStats } from "./db";
 
 const FLUSH_INTERVAL_MS = 1_500;
 
@@ -124,6 +125,59 @@ export function initWsServer(httpServer: Server, storage: IStorage): WebSocketSe
       _dirty = true;
     }
   }, FLUSH_INTERVAL_MS);
+
+  // ── Chain health broadcast — every 60 s ─────────────────────────────────────
+  // Probes the Algorand node and DB pool, then pushes a compact `chain_health`
+  // message to all connected clients for the in-game HUD indicator.
+  const _broadcastChainHealth = async () => {
+    if (!_wss || _wss.clients.size === 0) return;
+    try {
+      // Lazy import to avoid circular deps and to tolerate missing chain config
+      const { getAlgodClient } = await import("./services/chain/client");
+      const algod = getAlgodClient();
+      const probeStart = Date.now();
+      let algorand: Record<string, unknown>;
+      try {
+        const status = await Promise.race([
+          algod.status().do(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 4_000)),
+        ]) as Record<string, unknown>;
+        algorand = {
+          connected: true,
+          network: process.env.ALGORAND_NETWORK ?? "testnet",
+          latencyMs: Date.now() - probeStart,
+          lastRound: typeof status["last-round"] === "bigint" ? Number(status["last-round"]) : (status["last-round"] ?? null),
+        };
+      } catch {
+        algorand = {
+          connected: false,
+          network: process.env.ALGORAND_NETWORK ?? "testnet",
+          error: "unreachable",
+        };
+      }
+      const pool = getPoolStats();
+      _broadcastRaw({
+        type: "chain_health",
+        payload: {
+          ok: (algorand.connected as boolean) && pool.errorCount === 0,
+          timestamp: new Date().toISOString(),
+          uptimeSeconds: Math.floor(process.uptime()),
+          algorand,
+          db: {
+            connected: true,
+            errorCount: pool.errorCount,
+            totalCount: pool.totalCount,
+          },
+        },
+      });
+    } catch (err) {
+      console.warn("[ws] chain_health probe failed:", err instanceof Error ? err.message : err);
+    }
+  };
+
+  // Fire once 10 s after startup so the HUD has data quickly, then every 60 s
+  setTimeout(_broadcastChainHealth, 10_000);
+  setInterval(_broadcastChainHealth, 60_000);
 
   console.log(`[ws] WebSocket server attached to /ws (flush every ${FLUSH_INTERVAL_MS}ms)`);
   return _wss;

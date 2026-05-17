@@ -10,6 +10,7 @@ import { useRef, useEffect } from "react";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { LandParcel, Player } from "@shared/schema";
 import { Sword, HardHat, Pickaxe, Zap, Gift } from "lucide-react";
+import { useChainHealth } from "@/hooks/useGameSocket";
 
 // ── GlobeHUD ──────────────────────────────────────────────────────────────────
 
@@ -21,6 +22,19 @@ interface GlobeHUDProps {
 export function GlobeHUD({ activeBattleCount, replayTime }: GlobeHUDProps) {
   const now = replayTime ?? Date.now();
   const utc = new Date(now).toISOString().slice(11, 19) + " UTC";
+  const chainHealth = useChainHealth();
+
+  // Derive display values from chain health
+  const chainOk = chainHealth?.ok ?? null;
+  const chainColor = chainOk === null
+    ? "rgba(0,229,255,0.35)"   // unknown — muted cyan (no data yet)
+    : chainOk
+      ? "#00ff6a"               // healthy — green
+      : "#ff1744";              // degraded — red
+  const chainLabel = chainOk === null ? "CHAIN: —" : chainOk ? "CHAIN: NOMINAL" : "CHAIN: DEGRADED";
+  const chainRound = chainHealth?.algorand?.lastRound
+    ? `BLK ${chainHealth.algorand.lastRound.toLocaleString()}`
+    : null;
 
   return (
     <>
@@ -33,13 +47,37 @@ export function GlobeHUD({ activeBattleCount, replayTime }: GlobeHUDProps) {
         <div>22.14°N 045°21'37.73&quot;E</div>
       </div>
 
-      {/* Bottom-right telemetry */}
+      {/* Bottom-right telemetry + chain health indicator */}
       <div
         className="absolute bottom-28 right-4 z-20 pointer-events-none select-none text-right"
         style={{ fontFamily: "monospace", fontSize: 9, letterSpacing: "0.15em", lineHeight: "1.8", color: "rgba(0,229,255,0.55)" }}
       >
         <div>GSD: 1404.42M NIIR</div>
         <div>ALT: 3745115M SUN: -20</div>
+        {/* Chain health row — appears below the static telemetry */}
+        <div
+          style={{
+            marginTop: 4,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            gap: 5,
+          }}
+        >
+          <span
+            style={{
+              width: 5, height: 5, borderRadius: "50%",
+              background: chainColor,
+              display: "inline-block",
+              boxShadow: chainOk ? `0 0 6px ${chainColor}` : undefined,
+              animation: chainOk === null ? undefined : "pulse 2s infinite",
+            }}
+          />
+          <span style={{ color: chainColor, letterSpacing: "0.2em" }}>{chainLabel}</span>
+          {chainRound && (
+            <span style={{ color: "rgba(0,229,255,0.35)", marginLeft: 4 }}>{chainRound}</span>
+          )}
+        </div>
       </div>
 
       {/* Top-right: REC indicator + timestamp */}

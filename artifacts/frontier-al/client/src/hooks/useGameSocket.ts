@@ -15,6 +15,25 @@ import { queryClient } from "@/lib/queryClient";
 import type { GameState } from "@shared/schema";
 import type { WorldEvent } from "@shared/worldEvents";
 
+// ── Chain health types ────────────────────────────────────────────────────────
+export interface ChainHealth {
+  ok: boolean;
+  timestamp: string;
+  uptimeSeconds: number;
+  algorand: {
+    connected: boolean;
+    network: string;
+    latencyMs?: number;
+    lastRound?: number;
+    error?: string;
+  };
+  db: {
+    connected: boolean;
+    errorCount: number;
+    totalCount: number;
+  };
+}
+
 const WS_RECONNECT_DELAY_MS = 3_000;
 const WS_MAX_RECONNECTS = 10;
 
@@ -34,6 +53,26 @@ export function onWorldEvent(cb: WorldEventCallback): () => void {
 function dispatchWorldEvent(event: WorldEvent): void {
   for (const cb of _worldEventCallbacks.values()) {
     try { cb(event); } catch { /* ignore */ }
+  }
+}
+
+// ── Global chain health bus ───────────────────────────────────────────────────
+type ChainHealthCallback = (health: ChainHealth) => void;
+const _chainHealthCallbacks: Map<number, ChainHealthCallback> = new Map();
+let _chainHealthCallbackId = 0;
+let _latestChainHealth: ChainHealth | null = null;
+
+/** Register a callback to receive chain health updates. */
+export function onChainHealth(cb: ChainHealthCallback): () => void {
+  const id = ++_chainHealthCallbackId;
+  _chainHealthCallbacks.set(id, cb);
+  return () => _chainHealthCallbacks.delete(id);
+}
+
+function dispatchChainHealth(health: ChainHealth): void {
+  _latestChainHealth = health;
+  for (const cb of _chainHealthCallbacks.values()) {
+    try { cb(health); } catch { /* ignore */ }
   }
 }
 
@@ -72,9 +111,13 @@ export function useGameSocket() {
               msg.payload as GameState
             );
           }
-          // NEW: Stream individual world events to Activity Feed
+          // Stream individual world events to Activity Feed
           if (msg.type === "world_event" && msg.payload) {
             dispatchWorldEvent(msg.payload as WorldEvent);
+          }
+          // Chain health broadcast (60s interval from server)
+          if (msg.type === "chain_health" && msg.payload) {
+            dispatchChainHealth(msg.payload as ChainHealth);
           }
         } catch { /* ignore malformed */ }
       };
@@ -95,6 +138,24 @@ export function useGameSocket() {
       wsRef.current?.close();
     };
   }, []);
+}
+
+/**
+ * Hook that subscribes to chain health broadcasts from the WebSocket server.
+ * The server sends a `chain_health` message every 60 seconds.
+ * Returns null until the first message arrives.
+ */
+export function useChainHealth(): ChainHealth | null {
+  const [health, setHealth] = useState<ChainHealth | null>(_latestChainHealth);
+
+  useEffect(() => {
+    // Immediately reflect any value that arrived before this hook mounted
+    if (_latestChainHealth) setHealth(_latestChainHealth);
+    const unsub = onChainHealth((h) => setHealth(h));
+    return unsub;
+  }, []);
+
+  return health;
 }
 
 /**
