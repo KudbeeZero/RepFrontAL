@@ -88,10 +88,10 @@ pool.on("error", (err) => {
 export const db = drizzle(pool, { schema });
 
 /**
- * Log pool stats periodically. Call this from startup or on-demand.
+ * Return current pool stats as a plain object (no side effects).
  */
-export function logPoolStats(): void {
-  const poolInfo = {
+export function getPoolStats() {
+  return {
     totalCount: pool.totalCount,
     idleCount: pool.idleCount,
     waitingCount: pool.waitingCount,
@@ -99,11 +99,17 @@ export function logPoolStats(): void {
     removeCount: _poolRemoveCount,
     errorCount: _poolErrorCount,
     queryCount: _poolQueryCount,
-    avgQueryTimeMs: _poolQueryCount > 0 ? (_totalQueryTimeMs / _poolQueryCount).toFixed(1) : "0",
+    avgQueryTimeMs: _poolQueryCount > 0 ? parseFloat((_totalQueryTimeMs / _poolQueryCount).toFixed(1)) : 0,
     maxQueryTimeMs: _maxQueryTimeMs,
     slowQueryCount: _slowQueryCount,
   };
-  console.log(`[db] Pool stats:`, JSON.stringify(poolInfo));
+}
+
+/**
+ * Log pool stats periodically. Call this from startup or on-demand.
+ */
+export function logPoolStats(): void {
+  console.log(`[db] Pool stats:`, JSON.stringify(getPoolStats()));
 }
 
 /**

@@ -6,7 +6,7 @@ import algosdk from "algosdk";
 import { storage } from "./storage";
 import { mineActionSchema, upgradeActionSchema, attackActionSchema, buildActionSchema, purchaseActionSchema, collectActionSchema, claimFrontierActionSchema, mintAvatarActionSchema, specialAttackActionSchema, deployDroneActionSchema, deploySatelliteActionSchema, SlimGameState, createTradeOrderSchema, placeBetSchema, createMarketSchema, resolveMarketSchema, terraformActionSchema } from "@shared/schema";
 import { z } from "zod";
-import { db, withDbRetry } from "./db";
+import { db, withDbRetry, getPoolStats } from "./db";
 import { parcels as parcelsTable, plotNfts as plotNftsTable, players as playersTable, mintIdempotency as mintIdempotencyTable, battles as battlesTable, gameEvents as gameEventsTable, gameMeta, tradeOrders as tradeOrdersTable, subParcels as subParcelsTable, orbitalEvents as orbitalEventsTable, commanderNfts as commanderNftsTable, commanderMintIdempotency as commanderMintIdempotencyTable } from "./db-schema";
 import { eq, sql, desc } from "drizzle-orm";
 import { broadcastGameState, broadcastRaw, markDirty } from "./wsServer";
@@ -2896,6 +2896,101 @@ export async function registerRoutes(
       console.error("[season] settleCurrentSeason error", err);
       res.status(500).json({ error: "Internal server error" });
     }
+  });
+
+  /**
+   * GET /api/admin/status
+   * Health + readiness probe for monitoring tools and deployment health checks.
+   * Returns Algorand chain connectivity, DB pool stats, and AI faction state.
+   * Protected by ADMIN_KEY when set; open otherwise (useful for deploy probes).
+   */
+  app.get("/api/admin/status", async (_req, res) => {
+    if (!requireAdminKey(_req, res)) return;
+
+    const startedAt = process.hrtime.bigint();
+
+    // ── Algorand chain probe ───────────────────────────────────────────────────
+    let algorand: Record<string, unknown> = { connected: false, network: process.env.ALGORAND_NETWORK ?? "testnet" };
+    try {
+      const algodProbeStart = Date.now();
+      const algod = getAlgodClient();
+      const nodeStatus = await algod.status().do() as unknown as Record<string, unknown>;
+      const latencyMs = Date.now() - algodProbeStart;
+      const toNum = (v: unknown) => (typeof v === "bigint" ? Number(v) : v);
+      algorand = {
+        connected: true,
+        network: process.env.ALGORAND_NETWORK ?? "testnet",
+        latencyMs,
+        lastRound: toNum(nodeStatus["last-round"] ?? nodeStatus.lastRound) ?? null,
+        catchupTime: toNum(nodeStatus["catchup-time"]) ?? null,
+      };
+    } catch (algodErr) {
+      algorand = {
+        connected: false,
+        network: process.env.ALGORAND_NETWORK ?? "testnet",
+        error: algodErr instanceof Error ? algodErr.message : String(algodErr),
+      };
+    }
+
+    // ── DB pool stats ──────────────────────────────────────────────────────────
+    const dbPool = getPoolStats();
+
+    // ── DB ping ───────────────────────────────────────────────────────────────
+    let dbPingMs: number | null = null;
+    let dbConnected = false;
+    try {
+      const dbPingStart = Date.now();
+      await withDbRetry(() => db.execute(sql`SELECT 1`), "admin-status-ping", 1);
+      dbPingMs = Date.now() - dbPingStart;
+      dbConnected = true;
+    } catch {
+      dbConnected = false;
+    }
+
+    // ── AI faction summary ────────────────────────────────────────────────────
+    const aiEnabled = process.env.AI_ENABLED === "true";
+    let aiFactions: unknown[] = [];
+    try {
+      const aiFactionRows = await withDbRetry(
+        () => db.select({ id: playersTable.id, name: playersTable.name, isAi: playersTable.isAi, aiBehavior: playersTable.aiBehavior, iron: playersTable.iron, fuel: playersTable.fuel, crystal: playersTable.crystal })
+          .from(playersTable)
+          .where(eq(playersTable.isAi, true)),
+        "admin-status-ai-factions",
+        1
+      );
+      aiFactions = aiFactionRows.map(f => ({
+        name: f.name,
+        behavior: f.aiBehavior ?? "expansionist",
+        resources: { iron: f.iron, fuel: f.fuel, crystal: f.crystal },
+      }));
+    } catch {
+      aiFactions = [];
+    }
+
+    const elapsedMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
+
+    res.json({
+      ok: algorand.connected && dbConnected,
+      timestamp: new Date().toISOString(),
+      uptimeSeconds: Math.floor(process.uptime()),
+      probeLatencyMs: Math.round(elapsedMs),
+      algorand,
+      db: {
+        connected: dbConnected,
+        pingMs: dbPingMs,
+        pool: dbPool,
+      },
+      ai: {
+        enabled: aiEnabled,
+        factionCount: aiFactions.length,
+        factions: aiFactions,
+      },
+      env: {
+        nodeEnv: process.env.NODE_ENV ?? "development",
+        network: process.env.ALGORAND_NETWORK ?? "testnet",
+        asaId: getFrontierAsaId() ?? null,
+      },
+    });
   });
 
   return httpServer;
