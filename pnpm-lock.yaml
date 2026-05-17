@@ -548,7 +548,6 @@ importers:
         specifier: ^4.0.8
         version: 4.1.0
 
-  artifacts/frontier-al-bak:
     dependencies:
       '@blockshake/defly-connect':
         specifier: ^1.2.1
